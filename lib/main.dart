@@ -374,6 +374,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                           ButtonSegment(value: _View.oddball, label: Text('Auditory oddball')),
                           ButtonSegment(value: _View.alpha, label: Text('Eyes-closed alpha')),
                           ButtonSegment(value: _View.focus, label: Text('Your focus')),
+                          ButtonSegment(value: _View.data, label: Text('Data log')),
                         ],
                         selected: {_view},
                         onSelectionChanged: (v) => setState(() => _view = v.first),
@@ -424,6 +425,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                       _View.oddball => _oddballView(),
                       _View.alpha => _alphaView(),
                       _View.focus => _focusView(),
+                      _View.data => _dataView(),
                     },
                   ),
                 ],
@@ -715,6 +717,50 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
     ],
   );
 
+  /// Every saved run in one list, tagged by test.
+  Widget _dataView() => _Card(
+    title: 'Data log',
+    child: Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Every saved run, newest first. Each run folder has the raw EEG (eeg.csv) and the results (run.json).',
+            style: TextStyle(fontSize: 11, color: _muted),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: DataLogView(oddball: oddball, alpha: alpha, store: _store, onOpen: _openRun),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Shows a run from the data log in its test's screen: that run alone is
+  /// ticked, so the graphs are its own. Not while that test is running.
+  void _openRun(DataLogEntry e) {
+    final oddballRun = e.oddballRun;
+    final alphaRun = e.alphaRun;
+    if (oddballRun != null && !oddball.busy) {
+      for (final r in oddball.runs) {
+        if (r.included != identical(r, oddballRun)) oddball.setIncluded(r, identical(r, oddballRun));
+      }
+    }
+    if (alphaRun != null && !alpha.busy) {
+      for (final r in alpha.runs) {
+        if (r.included != identical(r, alphaRun)) alpha.setIncluded(r, identical(r, alphaRun));
+      }
+    }
+    setState(
+      () => _view = switch (e.test) {
+        DataLogTest.oddball => _View.oddball,
+        DataLogTest.alpha => _View.alpha,
+        DataLogTest.focus => _View.focus,
+      },
+    );
+  }
+
   /// Why a guided test cannot start now: no EEG, or another test running.
   String? _testBlockedReason({required Object except}) {
     if (headset.state != HeadsetState.streaming) return 'Start raw EEG in the Headset card first.';
@@ -797,7 +843,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   );
 }
 
-enum _View { live, oddball, alpha, focus }
+enum _View { live, oddball, alpha, focus, data }
 
 enum _BandView {
   bars('Band power'),
