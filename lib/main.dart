@@ -407,7 +407,11 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                       ),
                       _ParticipantChip(
                         controller: _participant,
-                        onChanged: (v) => setState(() => _store.participant = v),
+                        onChanged: (v) {
+                          setState(() => _store.participant = v);
+                          // Each person has their own focus calibration.
+                          unawaited(focus.loadSaved());
+                        },
                       ),
                       // With the panel hidden, still show whether EEG is streaming.
                       if (!_panelOpen) ...[const SizedBox(width: 10), HeadsetStatusBadge(headset: headset)],
