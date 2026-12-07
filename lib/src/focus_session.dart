@@ -221,10 +221,10 @@ class FocusSession extends ChangeNotifier {
         if (file != null && await file.exists()) {
           final json = (jsonDecode(await file.readAsString()) as Map).cast<String, Object?>();
           loaded = FocusModel.fromJson((json['model'] as Map).cast<String, Object?>());
-          status = 'Using $id's calibration from ${_date(loaded.created)}. Recalibrate if the fit or the day differs.';
+          status = "Using $id's calibration from ${_date(loaded.created)}. Recalibrate if the fit or the day differs.";
         }
       } on FormatException {
-        status = '$id's saved calibration is from an earlier version of the focus score. Recalibrate to use it.';
+        status = "$id's saved calibration is from an earlier version of the focus score. Recalibrate to use it.";
       } catch (e) {
         debugPrint('[focus] could not read the saved model for $id: $e');
       }
