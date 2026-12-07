@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -12,6 +11,10 @@ import 'package:mw75_neuro/mw75_neuro.dart';
 import 'support/system_fonts.dart';
 
 class _NoTones implements ToneOutput {
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> speak(String? text) async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
