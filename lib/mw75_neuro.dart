@@ -22,6 +22,7 @@ export 'src/test_runs.dart';
 export 'src/tone_output.dart';
 export 'src/transport.dart';
 export 'src/ui/alpha_panel.dart';
+export 'src/ui/data_log.dart';
 export 'src/ui/cup_contact.dart';
 export 'src/ui/ear_cup_map.dart';
 export 'src/ui/filter_panel.dart';
