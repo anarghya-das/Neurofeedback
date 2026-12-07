@@ -314,6 +314,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Clear'), findsNWidgets(2));
+    // Elizabeth asked what the axes mean: each graph names them.
+    for (final title in [alphaTimelineXTitle, alphaTimelineYTitle, alphaSpectrumXTitle, alphaSpectrumYTitle]) {
+      expect(find.text(title), findsOneWidget, reason: title);
+    }
+    expect(find.textContaining('Y: eyes closed ÷ eyes open'), findsOneWidget);
     final renderPath = Platform.environment['MW75_RENDER'];
     if (renderPath == null) return;
     await tester.runAsync(() async {
