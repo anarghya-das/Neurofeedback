@@ -35,6 +35,11 @@ void main() {
 const _autostart = bool.fromEnvironment('MW75_AUTOSTART');
 const _autostopSeconds = int.fromEnvironment('MW75_AUTOSTOP');
 
+/// The Neurable Focus card (the headset's own focus score) is hidden: it does
+/// not work with our current device. The code stays, so it can come back for
+/// the next device with `--dart-define=MW75_NEURABLE_FOCUS=1`.
+const showNeurableFocus = bool.fromEnvironment('MW75_NEURABLE_FOCUS');
+
 const _ink = Color(0xFF111216);
 const _muted = Color(0xFF69707D);
 const _line = Color(0xFFD9DCE3);
@@ -116,7 +121,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   _ChannelSet _alphaSource = const _ChannelSet.all();
   _View _view = _View.live;
 
-  /// The side panel (headset, Neurable Focus, filters, stream); hidden, the
+  /// The side panel (headset, filters, stream); hidden, the
   /// views get the whole window.
   bool _panelOpen = true;
   FocusVisual _focusVisual = FocusVisual.flame;
@@ -303,6 +308,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                                           : null,
                                     ),
                                   ),
+                                  if (showNeurableFocus) ...[
                                   const SizedBox(height: 14),
                                   _Card(
                                     title: 'Neurable Focus',
@@ -313,6 +319,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                                           : null,
                                     ),
                                   ),
+                                  ],
                                 ],
                               );
                             },
