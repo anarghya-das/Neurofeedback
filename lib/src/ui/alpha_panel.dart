@@ -268,7 +268,7 @@ class AlphaTimeline extends StatelessWidget {
 
 /// Axis titles for the alpha graphs: what each axis measures, in words.
 const alphaTimelineXTitle = 'Time from start (min)';
-const alphaTimelineYTitle = 'Alpha power, 8–13 Hz (µV², log)';
+const alphaTimelineYTitle = 'Alpha power (µV², log)';
 const alphaSpectrumXTitle = 'Frequency (Hz)';
 const alphaSpectrumYTitle = 'Power (µV²/Hz, log)';
 
