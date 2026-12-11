@@ -251,15 +251,60 @@ class AlphaTimeline extends StatelessWidget {
             child: Text('Alpha power appears here as the test runs.', style: TextStyle(fontSize: 12, color: _muted)),
           );
         }
-        return RepaintBoundary(
-          child: CustomPaint(
-            painter: _TimelinePainter(run, channels, live: identical(run, session.current)),
-            size: Size.infinite,
+        return AlphaAxisFrame(
+          x: alphaTimelineXTitle,
+          y: alphaTimelineYTitle,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _TimelinePainter(run, channels, live: identical(run, session.current)),
+              size: Size.infinite,
+            ),
           ),
         );
       },
     );
   }
+}
+
+/// Axis titles for the alpha graphs: what each axis measures, in words.
+const alphaTimelineXTitle = 'Time from start (min)';
+const alphaTimelineYTitle = 'Alpha power (µV², log)';
+const alphaSpectrumXTitle = 'Frequency (Hz)';
+const alphaSpectrumYTitle = 'Power (µV²/Hz, log)';
+
+/// A graph with its axis titles as text: the Y title turned up the left
+/// edge, the X title under the graph.
+class AlphaAxisFrame extends StatelessWidget {
+  const AlphaAxisFrame({super.key, required this.x, required this.y, required this.child});
+
+  final String x;
+  final String y;
+  final Widget child;
+
+  static const _style = TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _ink);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RotatedBox(
+              quarterTurns: 3,
+              child: Center(
+                child: Text(y, style: _style, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(x, style: _style),
+    ],
+  );
 }
 
 class _TimelinePainter extends CustomPainter {
@@ -319,10 +364,14 @@ class _TimelinePainter extends CustomPainter {
       canvas.drawLine(Offset(plot.left, y(d)), Offset(plot.right, y(d)), grid);
       text(_power(math.pow(10, d).toDouble()), Offset(plot.left - 6, y(d)), right: true);
     }
-    text('µV²', Offset(plot.left - 6, plot.top - 2), right: true);
+    // Minutes under every line on a short run (the quick check), every other
+    // line on a long one.
+    final everyLine = span <= 180;
     for (var t = 0.0; t <= span + 1e-9; t += 30) {
       canvas.drawLine(Offset(x(t), plot.top), Offset(x(t), plot.bottom), grid);
-      if (t % 60 == 0) text('${(t / 60).round()} min', Offset(x(t), plot.bottom + 10), center: true);
+      if (everyLine || t % 60 == 0) {
+        text(t % 60 == 0 ? '${(t / 60).round()}' : (t / 60).toStringAsFixed(1), Offset(x(t), plot.bottom + 10), center: true);
+      }
     }
 
     canvas.save();
@@ -405,8 +454,12 @@ class AlphaSpectrumPanel extends StatelessWidget {
                         style: TextStyle(fontSize: 12, color: _muted),
                       ),
                     )
-                  : RepaintBoundary(
-                      child: CustomPaint(painter: _SpectrumPainter(s), size: Size.infinite),
+                  : AlphaAxisFrame(
+                      x: alphaSpectrumXTitle,
+                      y: alphaSpectrumYTitle,
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _SpectrumPainter(s), size: Size.infinite),
+                      ),
                     ),
             ),
             const SizedBox(height: 10),
@@ -480,12 +533,10 @@ class _SpectrumPainter extends CustomPainter {
         right: true,
       );
     }
-    text('µV²/Hz', Offset(plot.left - 6, plot.top - 1), right: true);
     for (final f in const [1.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0]) {
       canvas.drawLine(Offset(x(f), plot.top), Offset(x(f), plot.bottom), grid);
       text('${f.round()}', Offset(x(f), plot.bottom + 10), center: true);
     }
-    text('Hz', Offset(plot.right, plot.bottom + 10), right: true);
 
     canvas.save();
     canvas.clipRect(plot);
@@ -747,7 +798,8 @@ class AlphaChannelBars extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Eyes closed ÷ open alpha; the line is ×1 (no change). Solid bars: p < 0.05 for that channel. '
+              'Y: eyes closed ÷ eyes open alpha power (log scale); the line is ×1 (no change). X: channel. '
+              'Solid bars: p < 0.05 for that channel. '
               'Picking the best-looking channel after the fact overstates the evidence.',
               style: TextStyle(fontSize: 10.5, color: _muted),
             ),
