@@ -4,6 +4,15 @@ import 'dart:io';
 import 'protocol.dart';
 import 'stream_processor.dart';
 
+/// Where runs are saved, under the user's Documents folder.
+///
+/// Windows does not set HOME; USERPROFILE is the same folder there. Without
+/// either, runs go beside the app rather than into a path starting "null".
+String runsDirectory(Map<String, String> environment) {
+  final home = environment['HOME'] ?? environment['USERPROFILE'] ?? '.';
+  return '$home/Documents/MW75 Tests';
+}
+
 /// Keeps finished test runs on disk so they survive the app closing and can be
 /// pooled across sessions or analysed offline.
 ///
@@ -14,6 +23,17 @@ class TestRunStore {
   TestRunStore(this.directory);
 
   final Directory directory;
+
+  /// Who the runs are for, for example `P01`. Whatever is in here when a test
+  /// starts is saved with that run and shown beside it in the results list.
+  /// Empty until someone fills it in.
+  String participant = '';
+
+  /// [participant] without surrounding blanks, or null while it is empty.
+  String? get participantId {
+    final id = participant.trim();
+    return id.isEmpty ? null : id;
+  }
 
   /// Creates the folder for a run of [kind] starting at [started].
   Future<RunRecorder> begin(String kind, DateTime started) async {

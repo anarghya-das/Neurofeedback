@@ -58,11 +58,23 @@ Using it
   level) to set levels in dB SPL. Keep the Mac volume where it was calibrated; the app warns if it moves.
   Calibrations are saved to Documents/MW75 Tests/sound calibration.json.
 - Your focus: calibrate once (about 4-6 minutes of alternating rest and silent counting), then the score is shown
-  as a number, a bar and a flame or rocket, and published to LSL as "MW75 Focus". The calibration is saved to
-  Documents/MW75 Tests/focus model.json. Calibrations from version 1.0 cannot be read: calibrate again.
+  as a number, a bar and a flame or rocket, and published to LSL as "MW75 Focus". Each participant's calibration
+  is saved to Documents/MW75 Tests/focus models/<participant>.json.
 EOF
 DMG="$DIST/MW75 Bench $VERSION.dmg"
 rm -f "$DMG"
-hdiutil create -volname "MW75 Bench" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null
+# hdiutil sometimes fails with "Resource busy" while the system is still
+# scanning the staged files (seen on GitHub's macOS runners); try again.
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "MW75 Bench" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null; then
+    break
+  fi
+  if [ "$attempt" = 5 ]; then
+    echo "hdiutil failed 5 times" >&2
+    exit 1
+  fi
+  echo "hdiutil failed (attempt $attempt), retrying in 5 s" >&2
+  sleep 5
+done
 rm -rf "$STAGE"
 echo "Built $(cd "$DIST" && pwd)/MW75 Bench $VERSION.dmg"

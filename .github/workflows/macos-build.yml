@@ -5,6 +5,14 @@ on:
   push:
     branches:
       - main
+      - dev
+      - windows-support
+  # Every pull request into dev or main gets the build and the full test suite
+  # as checks, on the PR's latest commit.
+  pull_request:
+    branches:
+      - dev
+      - main
 
 jobs:
   build-macos:
@@ -35,19 +43,18 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Run tests
-        run: flutter test
+      # The same build as scripts/package_macos.sh on a lab Mac: it repairs the
+      # lsl.framework links and signs the app ad hoc. Zipping the plain build
+      # instead makes macOS call the app "damaged" when it is downloaded.
+      - name: Build the macOS app and DMG
+        run: sh scripts/package_macos.sh
 
-      - name: Build macOS release
-        run: flutter build macos --release
-
-      - name: Zip macOS app
-        run: |
-          cd build/macos/Build/Products/Release
-          zip -r MW75-Bench-macOS-Release.zip "MW75 Bench.app"
-
-      - name: Upload macOS app artifact
+      - name: Upload the DMG
         uses: actions/upload-artifact@v4
         with:
-          name: MW75-Bench-macOS-Release
-          path: build/macos/Build/Products/Release/MW75-Bench-macOS-Release.zip
+          name: MW75-Bench-macOS
+          path: dist/*.dmg
+
+      # After the build and upload, so a failing test still leaves the app to try.
+      - name: Run tests
+        run: flutter test

@@ -193,12 +193,15 @@ enum OddballState { idle, preparing, running, finishing }
 
 /// One run's tones and epochs, live or loaded from disk.
 class OddballRun {
-  OddballRun({required this.started, required this.settings, this.included = true});
+  OddballRun({required this.started, required this.settings, this.participant, this.included = true});
 
   static const kind = 'oddball';
 
   final DateTime started;
   final OddballSettings settings;
+
+  /// Who the run was for, for example `P01`; null when nobody was named.
+  final String? participant;
   String? output;
   double? latency;
 
@@ -234,6 +237,7 @@ class OddballRun {
     'kind': kind,
     'version': 2,
     'started': started.toIso8601String(),
+    'participant': participant,
     'settings': settings.toJson(),
     'output': output,
     'latencySeconds': latency,
@@ -263,6 +267,7 @@ class OddballRun {
     final run = OddballRun(
       started: DateTime.parse(j['started'] as String),
       settings: OddballSettings.fromJson((j['settings'] as Map).cast<String, Object?>()),
+      participant: j['participant'] as String?,
       included: false,
     )
       ..folder = folder
@@ -311,7 +316,9 @@ class OddballSession extends ChangeNotifier {
     this.store,
     SoundCalibrations? calibrations,
     this.publishMarkers = true,
-  }) : _tones = tones ?? ToneOutput(),
+    bool? tonesAvailable,
+  }) : tonesAvailable = tonesAvailable ?? true,
+       _tones = tones ?? ToneOutput(),
        calibrations =
            calibrations ?? SoundCalibrations(file: store == null ? null : File('${store.directory.path}/$calibrationFile')) {
     this.calibrations.addListener(notifyListeners);
@@ -330,6 +337,17 @@ class OddballSession extends ChangeNotifier {
 
   final Mw75Headset headset;
   final ToneOutput _tones;
+
+  /// Whether this platform can play the tones: native code answering the
+  /// "audio…" calls, ToneStimulator.swift on macOS and tone_player.cpp on
+  /// Windows. False refuses the test up front (it was, on Windows, before the
+  /// Windows tone player existed: the run waited forever for audio).
+  final bool tonesAvailable;
+
+  /// Why the test cannot run on this platform at all; null when it can.
+  String? get unavailableReason => tonesAvailable
+      ? null
+      : "The auditory oddball isn't available here: the app can't play the tones on this computer.";
 
   /// Where runs are saved; null keeps them in memory only.
   final TestRunStore? store;
@@ -592,6 +610,7 @@ class OddballSession extends ChangeNotifier {
   /// Plays the standard tone, then the rare one.
   Future<void> preview() async {
     if (busy) return;
+    if (_refuseUnavailable()) return;
     final run = ++_run;
     _setState(OddballState.preparing, 'Playing the standard tone, then the rare one…');
     try {
@@ -609,8 +628,18 @@ class OddballSession extends ChangeNotifier {
     _setState(OddballState.idle, 'Standard ${_hz(_settings.standardHz)}, then rare ${_hz(_settings.rareHz)}.');
   }
 
+  /// Shows [unavailableReason] and returns true when the tones cannot play here.
+  bool _refuseUnavailable() {
+    final reason = unavailableReason;
+    if (reason == null) return false;
+    statusText = reason;
+    notifyListeners();
+    return true;
+  }
+
   Future<void> start() async {
     if (busy) return;
+    if (_refuseUnavailable()) return;
     if (headset.state != HeadsetState.streaming) {
       statusText = 'Start raw EEG first.';
       notifyListeners();
@@ -641,7 +670,7 @@ class OddballSession extends ChangeNotifier {
       await _tones.stop().catchError((_) {});
       return;
     }
-    final current = OddballRun(started: DateTime.now(), settings: settings)
+    final current = OddballRun(started: DateTime.now(), settings: settings, participant: store?.participantId)
       ..output = outputInfo?.device
       ..latency = outputInfo?.latency
       ..standardDbfs = levels.standard
@@ -867,7 +896,11 @@ class OddballSession extends ChangeNotifier {
   /// "50%" for a volume of 0.5.
   static String percent(double volume) => '${(volume * 100).round()}%';
 
-  static String _describe(Object e) => e is PlatformException ? e.message ?? e.code : e.toString();
+  static String _describe(Object e) => e is PlatformException
+      ? e.message ?? e.code
+      : e is MissingPluginException
+          ? 'not available on this platform yet (no native driver)'
+          : e.toString();
 }
 
 class _Ticker extends ChangeNotifier {

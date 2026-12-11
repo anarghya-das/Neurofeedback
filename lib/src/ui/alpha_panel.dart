@@ -6,6 +6,8 @@ import '../alpha_test.dart';
 import '../band_power.dart';
 import '../lsl_eeg_outlet.dart';
 import 'saved_runs.dart';
+import 'test_screen.dart';
+import 'quick_check.dart';
 
 const _ink = Color(0xFF111216);
 const _muted = Color(0xFF69707D);
@@ -16,6 +18,23 @@ const _tabular = [FontFeature.tabularFigures()];
 const alphaOpenColor = Color(0xFF5D80BD);
 const alphaClosedColor = Color(0xFF7A5AC8);
 const _alphaBand = Color(0x264F9A84);
+
+/// The participant's full-screen view of an alpha run: grey, a fixation dot,
+/// and the current instruction in large type (the cues are also spoken).
+Route<void> alphaTestScreenRoute(AlphaSession session) => TestScreen.route(
+  TestScreen(
+    listenable: session,
+    isRunning: () => session.busy,
+    onStop: session.stop,
+    instruction: () => switch (session.state) {
+      AlphaState.preparing => 'Look at the dot and follow the spoken instructions.',
+      AlphaState.running =>
+        session.eyesClosedNow == true ? 'Close your eyes' : 'Keep your eyes open and look at the dot',
+      AlphaState.finishing => 'Done. You can open your eyes.',
+      AlphaState.idle => null,
+    },
+  ),
+);
 
 /// Settings, start/stop, the current instruction and saved runs.
 class AlphaControls extends StatelessWidget {
@@ -45,45 +64,20 @@ class AlphaControls extends StatelessWidget {
               style: TextStyle(fontSize: 11, color: _muted, height: 1.35),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Blocks',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ink),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<int>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(
-                  textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  visualDensity: VisualDensity.compact,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-                ),
-                segments: [
-                  for (final n in const [4, 6, 8])
-                    ButtonSegment(
-                      value: n,
-                      label: Text(
-                        '$n each, ${(s.copyWith(blocksPerCondition: n).duration.inSeconds / 60).toStringAsFixed(1)} min',
-                      ),
-                    ),
-                ],
-                selected: {s.blocksPerCondition},
-                onSelectionChanged: busy ? null : (v) => session.settings = s.copyWith(blocksPerCondition: v.first),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${s.blockSeconds.round()} s blocks; the first ${s.settleSeconds.round()} s after each cue are skipped. '
-              'Fewer than ${AlphaSummary.minBlocks} of each cannot be tested.',
-              style: const TextStyle(fontSize: 11, color: _muted, height: 1.35),
-            ),
-            const SizedBox(height: 14),
             SizedBox(
               height: 34,
               width: double.infinity,
               child: ElevatedButton.icon(
-                onPressed: busy ? session.stop : (blocked ? null : session.start),
+                onPressed: busy
+                    ? session.stop
+                    : (blocked
+                          ? null
+                          : () {
+                              session.start();
+                              // start() turns busy at once when it can run; then
+                              // the participant gets the fixation screen.
+                              if (session.busy) Navigator.of(context).push(alphaTestScreenRoute(session));
+                            }),
                 icon: Icon(busy ? Icons.stop_rounded : Icons.play_arrow_rounded, size: 15),
                 label: Text(
                   busy ? 'Stop test' : 'Start test',
@@ -161,6 +155,53 @@ class AlphaControls extends StatelessWidget {
               style: const TextStyle(fontSize: 12, color: _muted, height: 1.35),
             ),
             const SizedBox(height: 14),
+            const Text(
+              'Blocks',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ink),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<int>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  visualDensity: VisualDensity.compact,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
+                ),
+                segments: [
+                  for (final n in const [4, 6, 8])
+                    ButtonSegment(
+                      value: n,
+                      label: Text(
+                        '$n each, ${(AlphaSettings(blocksPerCondition: n).duration.inSeconds / 60).toStringAsFixed(1)} min',
+                      ),
+                    ),
+                ],
+                // None is selected while the quick check is on.
+                selected: s.isQuick ? const <int>{} : {s.blocksPerCondition},
+                emptySelectionAllowed: true,
+                onSelectionChanged: busy
+                    ? null
+                    : (v) {
+                        if (v.isNotEmpty) session.settings = AlphaSettings(blocksPerCondition: v.first);
+                      },
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${s.blockSeconds.round()} s blocks; the first ${s.settleSeconds.round()} s after each cue are skipped. '
+              'Fewer than ${AlphaSummary.minBlocks} of each cannot be tested.',
+              style: const TextStyle(fontSize: 11, color: _muted, height: 1.35),
+            ),
+            const SizedBox(height: 8),
+            QuickCheckToggle(
+              value: s.isQuick,
+              seconds: AlphaSettings.quick.duration.inSeconds,
+              note: 'to try a build; too short for a result.',
+              onChanged: busy ? null : (on) => session.settings = on ? AlphaSettings.quick : const AlphaSettings(),
+            ),
+            const SizedBox(height: 14),
             RunChecklist(
               folder: session.store?.directory.path,
               onClearAll: busy ? null : session.clearResults,
@@ -168,10 +209,11 @@ class AlphaControls extends StatelessWidget {
                 for (final r in session.runs)
                   RunItem(
                     started: r.started,
+                    participant: r.participant,
                     live: identical(r, session.current),
                     included: r.included,
                     onChanged: identical(r, session.current) ? null : (v) => session.setIncluded(r, v),
-                    detail: _runDetail(r),
+                    detail: alphaRunDetail(r),
                   ),
               ],
             ),
@@ -180,14 +222,15 @@ class AlphaControls extends StatelessWidget {
       },
     );
   }
+}
 
-  static String _runDetail(AlphaRun r) {
-    final open = r.blocks.where((b) => !b.eyesClosed).length;
-    final closed = r.blocks.length - open;
-    final s = AlphaSummary.compute(r.blocks, List.generate(12, (i) => i), binHz: r.binHz);
-    return '$open open + $closed closed blocks'
-        '${s.ratio == null ? '' : ' · alpha ×${s.ratio!.toStringAsFixed(2)}'}';
-  }
+/// One line about an alpha run: its blocks and result, for run lists.
+String alphaRunDetail(AlphaRun r) {
+  final open = r.blocks.where((b) => !b.eyesClosed).length;
+  final closed = r.blocks.length - open;
+  final s = AlphaSummary.compute(r.blocks, List.generate(12, (i) => i), binHz: r.binHz);
+  return '$open open + $closed closed blocks'
+      '${s.ratio == null ? '' : ' · alpha ×${s.ratio!.toStringAsFixed(2)}'}';
 }
 
 /// Alpha power through the current (or newest) run, eyes-closed blocks
@@ -209,15 +252,60 @@ class AlphaTimeline extends StatelessWidget {
             child: Text('Alpha power appears here as the test runs.', style: TextStyle(fontSize: 12, color: _muted)),
           );
         }
-        return RepaintBoundary(
-          child: CustomPaint(
-            painter: _TimelinePainter(run, channels, live: identical(run, session.current)),
-            size: Size.infinite,
+        return AlphaAxisFrame(
+          x: alphaTimelineXTitle,
+          y: alphaTimelineYTitle,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _TimelinePainter(run, channels, live: identical(run, session.current)),
+              size: Size.infinite,
+            ),
           ),
         );
       },
     );
   }
+}
+
+/// Axis titles for the alpha graphs: what each axis measures, in words.
+const alphaTimelineXTitle = 'Time from start (min)';
+const alphaTimelineYTitle = 'Alpha power (µV², log)';
+const alphaSpectrumXTitle = 'Frequency (Hz)';
+const alphaSpectrumYTitle = 'Power (µV²/Hz, log)';
+
+/// A graph with its axis titles as text: the Y title turned up the left
+/// edge, the X title under the graph.
+class AlphaAxisFrame extends StatelessWidget {
+  const AlphaAxisFrame({super.key, required this.x, required this.y, required this.child});
+
+  final String x;
+  final String y;
+  final Widget child;
+
+  static const _style = TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _ink);
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Expanded(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RotatedBox(
+              quarterTurns: 3,
+              child: Center(
+                child: Text(y, style: _style, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+      const SizedBox(height: 2),
+      Text(x, style: _style),
+    ],
+  );
 }
 
 class _TimelinePainter extends CustomPainter {
@@ -277,10 +365,14 @@ class _TimelinePainter extends CustomPainter {
       canvas.drawLine(Offset(plot.left, y(d)), Offset(plot.right, y(d)), grid);
       text(_power(math.pow(10, d).toDouble()), Offset(plot.left - 6, y(d)), right: true);
     }
-    text('µV²', Offset(plot.left - 6, plot.top - 2), right: true);
+    // Minutes under every line on a short run (the quick check), every other
+    // line on a long one.
+    final everyLine = span <= 180;
     for (var t = 0.0; t <= span + 1e-9; t += 30) {
       canvas.drawLine(Offset(x(t), plot.top), Offset(x(t), plot.bottom), grid);
-      if (t % 60 == 0) text('${(t / 60).round()} min', Offset(x(t), plot.bottom + 10), center: true);
+      if (everyLine || t % 60 == 0) {
+        text(t % 60 == 0 ? '${(t / 60).round()}' : (t / 60).toStringAsFixed(1), Offset(x(t), plot.bottom + 10), center: true);
+      }
     }
 
     canvas.save();
@@ -363,8 +455,12 @@ class AlphaSpectrumPanel extends StatelessWidget {
                         style: TextStyle(fontSize: 12, color: _muted),
                       ),
                     )
-                  : RepaintBoundary(
-                      child: CustomPaint(painter: _SpectrumPainter(s), size: Size.infinite),
+                  : AlphaAxisFrame(
+                      x: alphaSpectrumXTitle,
+                      y: alphaSpectrumYTitle,
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _SpectrumPainter(s), size: Size.infinite),
+                      ),
                     ),
             ),
             const SizedBox(height: 10),
@@ -438,12 +534,10 @@ class _SpectrumPainter extends CustomPainter {
         right: true,
       );
     }
-    text('µV²/Hz', Offset(plot.left - 6, plot.top - 1), right: true);
     for (final f in const [1.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0]) {
       canvas.drawLine(Offset(x(f), plot.top), Offset(x(f), plot.bottom), grid);
       text('${f.round()}', Offset(x(f), plot.bottom + 10), center: true);
     }
-    text('Hz', Offset(plot.right, plot.bottom + 10), right: true);
 
     canvas.save();
     canvas.clipRect(plot);
@@ -705,7 +799,8 @@ class AlphaChannelBars extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Eyes closed ÷ open alpha; the line is ×1 (no change). Solid bars: p < 0.05 for that channel. '
+              'Y: eyes closed ÷ eyes open alpha power (log scale); the line is ×1 (no change). X: channel. '
+              'Solid bars: p < 0.05 for that channel. '
               'Picking the best-looking channel after the fact overstates the evidence.',
               style: TextStyle(fontSize: 10.5, color: _muted),
             ),

@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'app_log.dart';
 import 'eeg_filters.dart';
 import 'gaia.dart';
 import 'lsl_eeg_outlet.dart';
@@ -30,8 +31,16 @@ class HeadsetLogEntry {
 /// driver only reads it and asks the user to activate the headset in Research
 /// Kit if it is off.
 class Mw75Headset extends ChangeNotifier {
-  Mw75Headset({Mw75Transport? transport, this.streamName = defaultStreamName})
-    : _transport = transport ?? Mw75Transport();
+  Mw75Headset({
+    Mw75Transport? transport,
+    this.streamName = defaultStreamName,
+    this.openTimeout = const Duration(seconds: 30),
+  }) : _transport = transport ?? Mw75Transport();
+
+  /// How long [start] waits for the Bluetooth channels to open. The macOS
+  /// plugin tries each channel four times, 3 s apart, after a service lookup;
+  /// a working MW75 opens in under a second.
+  final Duration openTimeout;
 
   /// The LSL name this lab's Research Kit was configured to use.
   static const defaultStreamName = 'MW75 Neuro Neurable Stream';
@@ -160,7 +169,9 @@ class Mw75Headset extends ChangeNotifier {
         statusText = 'No MW75 among paired devices. Pick it from the list if it has another name.';
       }
     } catch (e) {
-      statusText = 'Could not list Bluetooth devices: $e';
+      statusText = e is MissingPluginException
+          ? 'Headset connection is not available on this platform yet (the native Bluetooth driver is macOS only).'
+          : 'Could not list Bluetooth devices: $e';
     }
     notifyListeners();
   }
@@ -187,14 +198,27 @@ class Mw75Headset extends ChangeNotifier {
     _closedSub = _transport.closed.listen(_onChannelClosed);
 
     try {
-      final channels = await _transport.open(
-        address: device.address,
-        dataChannel: Mw75Protocol.dataRfcommChannel,
-        commandServiceUuid16: Mw75Protocol.commandServiceUuid16,
-      );
+      // A device that is not an MW75 (AirPods, a phone) or one that is off can
+      // leave the native open waiting with no answer; without a limit the
+      // Headset card said "Opening Bluetooth channels…" forever.
+      final channels = await _transport
+          .open(
+            address: device.address,
+            dataChannel: Mw75Protocol.dataRfcommChannel,
+            commandServiceUuid16: Mw75Protocol.commandServiceUuid16,
+          )
+          .timeout(
+            openTimeout,
+            onTimeout: () => throw _StartFailure(
+              'Could not connect to "${device.name}" within ${openTimeout.inSeconds} s. Check that it is an MW75 '
+              'Neuro, switched on and nearby, then try again.',
+            ),
+          );
       _log('Opened command channel ${channels.commandChannel} and data channel ${channels.dataChannel}');
       await Future<void>.delayed(const Duration(milliseconds: 500));
+      _log('Calibrating the clock against LSL…');
       await _calibrateClock();
+      _log('Clock calibrated (offset ${_clockOffset.toStringAsFixed(3)} s)');
 
       // A previous session that ended without disable_raw_mode (a crash, a force
       // quit) leaves the headset streaming. Research Kit then skips the start
@@ -240,7 +264,11 @@ class Mw75Headset extends ChangeNotifier {
         await _syncClock();
       }
 
-      if (publishToLsl) _openOutlet(device);
+      if (publishToLsl) {
+        _log('Creating the LSL outlet…');
+        _openOutlet(device);
+        _log('LSL outlet ready');
+      }
 
       if (!alreadyStreaming) {
         _setStatus('Starting raw EEG…');
@@ -420,10 +448,14 @@ class Mw75Headset extends ChangeNotifier {
   }
 
   void _onChannelClosed(RfcommRole role) {
-    _log('${role.name} channel closed by the headset');
+    final why = _transport.closeReason;
+    _log('${role.name} channel closed by the headset${why == null ? '' : ' ($why)'}');
     if (_state == HeadsetState.streaming || _state == HeadsetState.starting) {
       unawaited(_teardown(sendDisable: false));
-      _setState(HeadsetState.error, 'The headset disconnected. Check that it is on and in range, then start again.');
+      _setState(
+        HeadsetState.error,
+        'The headset disconnected${why == null ? '' : ' ($why)'}. Check that it is on and in range, then start again.',
+      );
     }
   }
 
@@ -496,12 +528,18 @@ class Mw75Headset extends ChangeNotifier {
       log.removeFirst();
     }
     if (kDebugMode) debugPrint('[mw75] $message');
+    // On Windows also to %TEMP%\MW75Bench-log.txt (see app_log.dart).
+    appendAppLog(message);
   }
 
   static String _lslFilterNote(EegFilterSettings f) =>
       f.applyToLsl ? '${f.describe()} (causal)' : 'none (the app filters only its own plots: ${f.describe()})';
 
-  static String _describe(Object e) => e is PlatformException ? e.message ?? e.code : e.toString();
+  static String _describe(Object e) => e is PlatformException
+      ? e.message ?? e.code
+      : e is MissingPluginException
+          ? 'not available on this platform yet (no native driver)'
+          : e.toString();
 
   static bool _looksLikeMw75(PairedDevice d) => d.name.toUpperCase().contains('MW75');
 

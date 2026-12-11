@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_skill/flutter_skill.dart';
 import 'package:mw75_neuro/mw75_neuro.dart';
+import 'package:mw75_neuro/src/app_log.dart';
+import 'package:mw75_neuro/src/app_window.dart';
 
 /// Bench-test app for the MW75 driver.
 ///
@@ -19,11 +21,24 @@ import 'package:mw75_neuro/mw75_neuro.dart';
 /// and drive the app (see .claude/skills/flutter-skill).
 void main() {
   if (kDebugMode) FlutterSkillBinding.ensureInitialized();
+  // The first Windows test showed run times 5 hours ahead (UTC) while the
+  // taskbar clock was right; this records what the app sees as local time.
+  final now = DateTime.now();
+  appendAppLog(
+    'app started: local ${now.toIso8601String()} (${now.timeZoneName}, UTC${now.timeZoneOffset.isNegative ? '' : '+'}'
+    '${now.timeZoneOffset.inMinutes / 60}), UTC ${now.toUtc().toIso8601String()}, '
+    'TZ=${Platform.environment['TZ'] ?? '(not set)'}',
+  );
   runApp(const BenchApp());
 }
 
 const _autostart = bool.fromEnvironment('MW75_AUTOSTART');
 const _autostopSeconds = int.fromEnvironment('MW75_AUTOSTOP');
+
+/// The Neurable Focus card (the headset's own focus score) is hidden: it does
+/// not work with our current device. The code stays, so it can come back for
+/// the next device with `--dart-define=MW75_NEURABLE_FOCUS=1`.
+const showNeurableFocus = bool.fromEnvironment('MW75_NEURABLE_FOCUS');
 
 const _ink = Color(0xFF111216);
 const _muted = Color(0xFF69707D);
@@ -64,12 +79,16 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   late final focus = FocusSession(headset: headset, store: _store);
 
   /// Finished test runs: one folder each, with results and the raw EEG.
-  static final _store = TestRunStore(Directory('${Platform.environment['HOME']}/Documents/MW75 Tests'));
+  static final _store = TestRunStore(Directory(runsDirectory(Platform.environment)));
   final plot = EegPlotBuffer(seconds: EegTracePainter.maxWindow);
 
   /// Live EEG view: per-channel scale (± µV; 0 = automatic) and time window.
   int _eegScale = 100;
   double _eegWindow = 4;
+
+  /// Which way up the ERP plots draw a positive voltage; a drawing convention
+  /// only, shared by the average and the per-channel tiles under it.
+  ErpPolarity _erpPolarity = ErpPolarity.positiveUp;
 
   /// Per-channel limits for the automatic scale, OpenBCI GUI style.
   final _eegAuto = EegAutoScale();
@@ -77,6 +96,10 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   StreamSubscription<List<Mw75Sample>>? _samples;
   Timer? _consoleStatus;
   final _streamName = TextEditingController(text: Mw75Headset.defaultStreamName);
+
+  /// Who the tests are being run on. Shared by every test: whatever is in
+  /// here when one starts is saved with that run.
+  final _participant = TextEditingController(text: _store.participant);
 
   final bands = BandPowerEstimator();
   final _bandPowers = ValueNotifier<BandPowers?>(null);
@@ -98,7 +121,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   _ChannelSet _alphaSource = const _ChannelSet.all();
   _View _view = _View.live;
 
-  /// The side panel (headset, Neurable Focus, filters, stream); hidden, the
+  /// The side panel (headset, filters, stream); hidden, the
   /// views get the whole window.
   bool _panelOpen = true;
   FocusVisual _focusVisual = FocusVisual.flame;
@@ -109,6 +132,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    AppWindow.listen();
     _samples = headset.samples.listen((s) {
       plot.addAll(s);
       bands.addAll(s);
@@ -284,6 +308,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                                           : null,
                                     ),
                                   ),
+                                  if (showNeurableFocus) ...[
                                   const SizedBox(height: 14),
                                   _Card(
                                     title: 'Neurable Focus',
@@ -294,6 +319,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                                           : null,
                                     ),
                                   ),
+                                  ],
                                 ],
                               );
                             },
@@ -348,13 +374,48 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                           ButtonSegment(value: _View.oddball, label: Text('Auditory oddball')),
                           ButtonSegment(value: _View.alpha, label: Text('Eyes-closed alpha')),
                           ButtonSegment(value: _View.focus, label: Text('Your focus')),
+                          ButtonSegment(value: _View.data, label: Text('Data log')),
                         ],
                         selected: {_view},
                         onSelectionChanged: (v) => setState(() => _view = v.first),
                       ),
                       const Spacer(),
+                      // Windows full screen has no title bar and no control of
+                      // its own, so this is the only way back from it there.
+                      ValueListenableBuilder<bool>(
+                        valueListenable: AppWindow.fullScreen,
+                        builder: (context, full, _) => !full
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: OutlinedButton.icon(
+                                  onPressed: () => AppWindow.setFullScreen(false),
+                                  icon: const Icon(Icons.fullscreen_exit_rounded, size: 16),
+                                  label: const Text(
+                                    'Exit full screen',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _ink,
+                                    backgroundColor: Colors.white,
+                                    visualDensity: VisualDensity.compact,
+                                    minimumSize: const Size(0, 34),
+                                    side: const BorderSide(color: _line),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                      ),
+                      _ParticipantChip(
+                        controller: _participant,
+                        onChanged: (v) {
+                          setState(() => _store.participant = v);
+                          // Each person has their own focus calibration.
+                          unawaited(focus.loadSaved());
+                        },
+                      ),
                       // With the panel hidden, still show whether EEG is streaming.
-                      if (!_panelOpen) HeadsetStatusBadge(headset: headset),
+                      if (!_panelOpen) ...[const SizedBox(width: 10), HeadsetStatusBadge(headset: headset)],
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -364,6 +425,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                       _View.oddball => _oddballView(),
                       _View.alpha => _alphaView(),
                       _View.focus => _focusView(),
+                      _View.data => _dataView(),
                     },
                   ),
                 ],
@@ -539,13 +601,31 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
               flex: 3,
               child: _Card(
                 title: 'Average response',
-                trailing: _ChannelSetPicker(
-                  value: _erpSource,
-                  erp: true,
-                  onChanged: (v) => setState(() => _erpSource = v),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Picker<ErpPolarity>(
+                      value: _erpPolarity,
+                      options: ErpPolarity.values,
+                      label: (p) => p.label,
+                      tooltip: 'Which way up a positive voltage is drawn',
+                      onChanged: (v) => setState(() => _erpPolarity = v),
+                    ),
+                    const SizedBox(width: 6),
+                    _ChannelSetPicker(
+                      value: _erpSource,
+                      erp: true,
+                      onChanged: (v) => setState(() => _erpSource = v),
+                    ),
+                  ],
                 ),
                 child: Expanded(
-                  child: ErpPanel(session: oddball, channels: _erpSource.channels, minus: _erpSource.minus),
+                  child: ErpPanel(
+                    session: oddball,
+                    channels: _erpSource.channels,
+                    minus: _erpSource.minus,
+                    polarity: _erpPolarity,
+                  ),
                 ),
               ),
             ),
@@ -559,6 +639,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                   child: ErpChannelGrid(
                     session: oddball,
                     selected: _erpSource.channel,
+                    polarity: _erpPolarity,
                     onSelected: (c) => setState(() => _erpSource = _ChannelSet.channel(c)),
                   ),
                 ),
@@ -636,9 +717,54 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
     ],
   );
 
+  /// Every saved run in one list, tagged by test.
+  Widget _dataView() => _Card(
+    title: 'Data log',
+    child: Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Every saved run, newest first. Each run folder has the raw EEG (eeg.csv) and the results (run.json).',
+            style: TextStyle(fontSize: 11, color: _muted),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: DataLogView(oddball: oddball, alpha: alpha, store: _store, onOpen: _openRun),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// Shows a run from the data log in its test's screen: that run alone is
+  /// ticked, so the graphs are its own. Not while that test is running.
+  void _openRun(DataLogEntry e) {
+    final oddballRun = e.oddballRun;
+    final alphaRun = e.alphaRun;
+    if (oddballRun != null && !oddball.busy) {
+      for (final r in oddball.runs) {
+        if (r.included != identical(r, oddballRun)) oddball.setIncluded(r, identical(r, oddballRun));
+      }
+    }
+    if (alphaRun != null && !alpha.busy) {
+      for (final r in alpha.runs) {
+        if (r.included != identical(r, alphaRun)) alpha.setIncluded(r, identical(r, alphaRun));
+      }
+    }
+    setState(
+      () => _view = switch (e.test) {
+        DataLogTest.oddball => _View.oddball,
+        DataLogTest.alpha => _View.alpha,
+        DataLogTest.focus => _View.focus,
+      },
+    );
+  }
+
   /// Why a guided test cannot start now: no EEG, or another test running.
   String? _testBlockedReason({required Object except}) {
     if (headset.state != HeadsetState.streaming) return 'Start raw EEG in the Headset card first.';
+    if (_store.participantId == null) return 'Add a participant at the top right first.';
     if (!identical(except, oddball) && oddball.busy) return 'Wait for the oddball test to finish.';
     if (!identical(except, alpha) && alpha.busy) return 'Wait for the alpha test to finish.';
     if (!identical(except, focus) && focus.calibrating) return 'Wait for the focus calibration to finish.';
@@ -659,6 +785,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
                 builder: (context, _) => FocusControls(
                   session: focus,
                   startBlockedReason: _testBlockedReason(except: focus),
+                  visual: _focusVisual,
                 ),
               ),
             ),
@@ -673,12 +800,24 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
               flex: 3,
               child: _Card(
                 title: 'Focus now',
-                trailing: _Picker<FocusVisual>(
-                  value: _focusVisual,
-                  options: FocusVisual.values,
-                  label: (v) => v.label,
-                  tooltip: 'How the score is pictured',
-                  onChanged: (v) => setState(() => _focusVisual = v),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Full screen for the participant',
+                      icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.of(context).push(focusFullScreenRoute(focus, _focusVisual)),
+                    ),
+                    const SizedBox(width: 4),
+                    _Picker<FocusVisual>(
+                      value: _focusVisual,
+                      options: FocusVisual.values,
+                      label: (v) => v.label,
+                      tooltip: 'How the score is pictured',
+                      onChanged: (v) => setState(() => _focusVisual = v),
+                    ),
+                  ],
                 ),
                 child: Expanded(
                   child: FocusScoreView(session: focus, visual: _focusVisual),
@@ -704,7 +843,7 @@ class _BenchPageState extends State<BenchPage> with SingleTickerProviderStateMix
   );
 }
 
-enum _View { live, oddball, alpha, focus }
+enum _View { live, oddball, alpha, focus, data }
 
 enum _BandView {
   bars('Band power'),
@@ -788,6 +927,46 @@ class _FoldLabel extends StatelessWidget {
       Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: _muted),
     ],
   );
+}
+
+/// Who the runs are saved under, in the top bar because it belongs to every
+/// test rather than to one of them. Empty, it blocks Start test, so no run can
+/// go out unlabelled — which is what used to happen when the app restarted.
+class _ParticipantChip extends StatelessWidget {
+  const _ParticipantChip({required this.controller, required this.onChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    OutlineInputBorder border(Color color) =>
+        OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: color));
+    return Tooltip(
+      message: 'Who the runs are saved under; every test needs one',
+      child: SizedBox(
+        width: 210,
+        child: TextField(
+          controller: controller,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ink),
+          decoration: InputDecoration(
+            hintText: 'Add participant',
+            hintStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: _muted),
+            prefixIcon: const Icon(Icons.person_outline_rounded, size: 17, color: _muted),
+            prefixIconConstraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+            filled: true,
+            fillColor: Colors.white,
+            isDense: true,
+            contentPadding: const EdgeInsets.fromLTRB(2, 9, 10, 9),
+            border: border(_line),
+            enabledBorder: border(_line),
+            focusedBorder: border(_ink),
+          ),
+          onChanged: onChanged,
+        ),
+      ),
+    );
+  }
 }
 
 class _StreamSettings extends StatelessWidget {
