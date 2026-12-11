@@ -63,6 +63,18 @@ Using it
 EOF
 DMG="$DIST/MW75 Bench $VERSION.dmg"
 rm -f "$DMG"
-hdiutil create -volname "MW75 Bench" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null
+# hdiutil sometimes fails with "Resource busy" while the system is still
+# scanning the staged files (seen on GitHub's macOS runners); try again.
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "MW75 Bench" -srcfolder "$STAGE" -ov -format UDZO "$DMG" > /dev/null; then
+    break
+  fi
+  if [ "$attempt" = 5 ]; then
+    echo "hdiutil failed 5 times" >&2
+    exit 1
+  fi
+  echo "hdiutil failed (attempt $attempt), retrying in 5 s" >&2
+  sleep 5
+done
 rm -rf "$STAGE"
 echo "Built $(cd "$DIST" && pwd)/MW75 Bench $VERSION.dmg"
