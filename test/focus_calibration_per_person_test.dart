@@ -105,9 +105,83 @@ void main() {
     expect(session.model!.created, DateTime(2026, 12, 3, 9));
   });
 
-  test('names that cannot be file names still save to one file each', () {
-    expect(FocusSession.modelFileName('P01'), 'P01.json');
-    expect(FocusSession.modelFileName('a/b:c'), 'a_b_c.json');
-    expect(FocusSession.modelFileName(r'x\y?'), 'x_y_.json');
+  // Review of PR #24 (P1): "A/B" and "A_B" both became "A_B.json", and
+  // macOS/Windows file names ignore case, so one participant could get or
+  // overwrite another's calibration.
+  test('file names differ for every participant ID, also ignoring case', () {
+    final ids = ['P01', 'p01', 'A/B', 'A_B', 'a_b', 'A B', 'A:B', 'P01 ', 'é', 'e', '_41'];
+    final names = [for (final id in ids) FocusSession.modelFileName(id)];
+    expect({for (final n in names) n.toLowerCase()}, hasLength(ids.length));
+    for (final n in names) {
+      expect(n, matches(RegExp(r'^[a-z0-9_-]+\.json$')), reason: n);
+    }
+    expect(FocusSession.modelFileName('p01'), 'p01.json');
+    expect(FocusSession.modelFileName('P01'), '_5001.json');
+  });
+
+  test('of two IDs that used to share a file, only the saved one has a calibration', () async {
+    save('A/B', DateTime(2026, 12, 1, 10));
+
+    store.participant = 'A_B';
+    await session.loadSaved();
+    expect(session.model, isNull);
+    expect(session.statusText, contains('No calibration for A_B yet'));
+
+    store.participant = 'A/B';
+    await session.loadSaved();
+    expect(session.modelParticipant, 'A/B');
+    expect(session.model!.created, DateTime(2026, 12, 1, 10));
+  });
+
+  test('when both are saved, each gets its own calibration back', () async {
+    save('A/B', DateTime(2026, 12, 1, 10));
+    save('A_B', DateTime(2026, 12, 2, 11));
+    save('P01', DateTime(2026, 12, 3, 12));
+    save('p01', DateTime(2026, 12, 4, 13));
+
+    for (final (id, created) in [
+      ('A/B', DateTime(2026, 12, 1, 10)),
+      ('A_B', DateTime(2026, 12, 2, 11)),
+      ('P01', DateTime(2026, 12, 3, 12)),
+      ('p01', DateTime(2026, 12, 4, 13)),
+    ]) {
+      store.participant = id;
+      await session.loadSaved();
+      expect(session.modelParticipant, id, reason: id);
+      expect(session.model!.created, created, reason: id);
+    }
+  });
+
+  test('IDs that differ only by case do not share a calibration', () async {
+    save('P01', DateTime(2026, 12, 3, 12));
+    store.participant = 'p01';
+    await session.loadSaved();
+    expect(session.model, isNull);
+  });
+
+  test('a file saved for someone else is not loaded, whatever its name', () async {
+    File('${dir.path}/focus models/${FocusSession.modelFileName('P02')}')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({'participant': 'P01', 'model': _model(DateTime(2026, 12, 1)).toJson()}));
+    store.participant = 'P02';
+    await session.loadSaved();
+    expect(session.model, isNull);
+    expect(session.modelParticipant, isNull);
+  });
+
+  test('a calibration saved under the old file name moves to the new one, only for its own participant', () async {
+    File('${dir.path}/focus models/${FocusSession.legacyModelFileName('A/B')}')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({'participant': 'A/B', 'model': _model(DateTime(2026, 12, 7, 9)).toJson()}));
+
+    // Same old file name, other participant: not theirs.
+    store.participant = 'A_B';
+    await session.loadSaved();
+    expect(session.model, isNull);
+
+    store.participant = 'A/B';
+    await session.loadSaved();
+    expect(session.model!.created, DateTime(2026, 12, 7, 9));
+    expect(File('${dir.path}/focus models/${FocusSession.modelFileName('A/B')}').existsSync(), isTrue);
   });
 }
