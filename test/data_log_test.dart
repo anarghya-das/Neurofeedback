@@ -88,6 +88,68 @@ void main() {
     expect(File('$copy/run.json').existsSync(), isTrue);
   });
 
+  // Review of PR #24 (P2): the earlier copy was deleted before copying, so a
+  // missing run or a failed copy lost it.
+  group('saving a copy keeps the earlier copy unless the new one is complete', () {
+    late Directory home;
+    late String run;
+    late Directory earlier;
+
+    setUp(() {
+      home = Directory('${dir.path}/home')..createSync();
+      run = '${dir.path}/oddball 2026-12-04 15.10.00';
+      File('$run/run.json').writeAsStringSync('{"kind":"oddball","v":2}');
+      File('$run/eeg.csv').writeAsStringSync('lsl_time,ch1_uV\n2.0,3.0\n');
+      earlier = Directory('${home.path}/Downloads/MW75 oddball 2026-12-04 15.10.00')..createSync(recursive: true);
+      File('${earlier.path}/run.json').writeAsStringSync('{"kind":"oddball","v":1}');
+      File('${earlier.path}/eeg.csv').writeAsStringSync('old eeg');
+    });
+
+    void expectEarlierIntact() {
+      expect(File('${earlier.path}/eeg.csv').readAsStringSync(), 'old eeg');
+      expect(File('${earlier.path}/run.json').readAsStringSync(), contains('"v":1'));
+      final leftovers = home.listSync(recursive: true).where((e) => e.path.contains('.partial-') || e.path.contains('.previous-'));
+      expect(leftovers, isEmpty);
+    }
+
+    test('a missing run folder leaves the earlier copy as it was', () async {
+      Directory(run).deleteSync(recursive: true);
+      await expectLater(saveRunCopy(run, environment: {'HOME': home.path}), throwsA(isA<FileSystemException>()));
+      expectEarlierIntact();
+    });
+
+    test('a run without eeg.csv leaves the earlier copy as it was', () async {
+      File('$run/eeg.csv').deleteSync();
+      await expectLater(saveRunCopy(run, environment: {'HOME': home.path}), throwsA(isA<FileSystemException>()));
+      expectEarlierIntact();
+    });
+
+    test('a failure while copying leaves the earlier copy as it was', () async {
+      var copied = 0;
+      await expectLater(
+        saveRunCopy(
+          run,
+          environment: {'HOME': home.path},
+          copyFile: (source, destination) async {
+            if (copied++ == 1) throw const FileSystemException('disk full');
+            await source.copy(destination);
+          },
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expectEarlierIntact();
+    });
+
+    test('a complete copy replaces the earlier one with both eeg.csv and run.json', () async {
+      final path = await saveRunCopy(run, environment: {'HOME': home.path});
+      expect(path, earlier.path);
+      expect(File('$path/eeg.csv').readAsStringSync(), contains('2.0,3.0'));
+      expect(File('$path/run.json').readAsStringSync(), contains('"v":2'));
+      final leftovers = home.listSync(recursive: true).where((e) => e.path.contains('.partial-') || e.path.contains('.previous-'));
+      expect(leftovers, isEmpty);
+    });
+  });
+
   testWidgets('filters by test, and opens a run in its test', (tester) async {
     final opened = <DataLogEntry>[];
     final revealed = <String>[];

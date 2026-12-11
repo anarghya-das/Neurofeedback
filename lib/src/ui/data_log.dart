@@ -117,19 +117,73 @@ String focusCalibrationDetail(Map<String, Object?> json) {
   ].join(' · ');
 }
 
+/// The files every saved run has; a copy without both is not made.
+const runCopyRequiredFiles = ['eeg.csv', 'run.json'];
+
 /// Copies a run's folder into the Downloads folder (to send or analyse
-/// elsewhere) and returns the copy's path. An existing copy is replaced.
-Future<String> saveRunCopy(String folder, {Map<String, String>? environment}) async {
+/// elsewhere) and returns the copy's path.
+///
+/// An earlier copy of the same run is replaced only once the new one is
+/// complete: the files go to a temporary folder first, and if the run's
+/// folder or one of [runCopyRequiredFiles] is missing, or a file fails to
+/// copy, the earlier copy is left as it was and this throws.
+/// [copyFile] is for tests.
+Future<String> saveRunCopy(
+  String folder, {
+  Map<String, String>? environment,
+  Future<void> Function(File source, String destination)? copyFile,
+}) async {
   final env = environment ?? Platform.environment;
   final home = env['HOME'] ?? env['USERPROFILE'] ?? '.';
-  final name = Uri.directory(folder).pathSegments.where((s) => s.isNotEmpty).last;
-  final target = Directory('$home/Downloads/MW75 $name');
-  if (await target.exists()) await target.delete(recursive: true);
-  await target.create(recursive: true);
-  await for (final entry in Directory(folder).list()) {
-    if (entry is File) await entry.copy('${target.path}/${entry.uri.pathSegments.last}');
+  final name = folder.split(RegExp(r'[\\/]')).where((s) => s.isNotEmpty).last;
+  final copy = copyFile ?? (File source, String destination) => source.copy(destination);
+
+  final source = Directory(folder);
+  if (!await source.exists()) throw FileSystemException('The run folder is missing', folder);
+  final files = [await for (final e in source.list()) if (e is File) e];
+  final names = {for (final f in files) f.uri.pathSegments.last};
+  for (final required in runCopyRequiredFiles) {
+    if (!names.contains(required)) throw FileSystemException('The run has no $required', folder);
   }
+
+  final downloads = Directory('$home/Downloads');
+  await downloads.create(recursive: true);
+  final target = Directory('${downloads.path}/MW75 $name');
+  final stamp = DateTime.now().microsecondsSinceEpoch;
+  final staging = Directory('${downloads.path}/.MW75 $name.partial-$stamp');
+  final backup = Directory('${downloads.path}/.MW75 $name.previous-$stamp');
+  try {
+    await staging.create();
+    for (final f in files) {
+      await copy(f, '${staging.path}/${f.uri.pathSegments.last}');
+    }
+  } catch (_) {
+    await _deleteQuietly(staging);
+    rethrow;
+  }
+
+  // Swap: move the earlier copy aside, put the new one in its place, then drop
+  // the earlier one. Windows cannot rename onto an existing folder, hence the
+  // backup instead of a direct replace.
+  final hadEarlier = await target.exists();
+  if (hadEarlier) await target.rename(backup.path);
+  try {
+    await staging.rename(target.path);
+  } catch (_) {
+    if (hadEarlier) await backup.rename(target.path);
+    await _deleteQuietly(staging);
+    rethrow;
+  }
+  if (hadEarlier) await _deleteQuietly(backup);
   return target.path;
+}
+
+Future<void> _deleteQuietly(Directory dir) async {
+  try {
+    if (await dir.exists()) await dir.delete(recursive: true);
+  } catch (e) {
+    debugPrint('[data log] could not remove ${dir.path}: $e');
+  }
 }
 
 Future<void> _reveal(String path) async {
