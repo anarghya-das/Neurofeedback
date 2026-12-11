@@ -25,6 +25,13 @@ jobs:
       # Same pinned version as the macOS workflow: the project was created with
       # Flutter 3.47.0-0.3.pre (Dart 3.13.0-282.3.beta). Newer betas such as 3.50
       # make 15 widget tests fail. Raise it deliberately, after running the tests.
+      # flutter-action unpacks the SDK with unzip, which the current Windows
+      # runner image no longer has. Runs with a cached SDK never needed it, so
+      # this only showed on the first run without a cache.
+      - name: Install unzip
+        shell: pwsh
+        run: choco install unzip --no-progress -y
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
