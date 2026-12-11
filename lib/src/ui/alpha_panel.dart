@@ -213,7 +213,7 @@ class AlphaControls extends StatelessWidget {
                     live: identical(r, session.current),
                     included: r.included,
                     onChanged: identical(r, session.current) ? null : (v) => session.setIncluded(r, v),
-                    detail: _runDetail(r),
+                    detail: alphaRunDetail(r),
                   ),
               ],
             ),
@@ -222,14 +222,15 @@ class AlphaControls extends StatelessWidget {
       },
     );
   }
+}
 
-  static String _runDetail(AlphaRun r) {
-    final open = r.blocks.where((b) => !b.eyesClosed).length;
-    final closed = r.blocks.length - open;
-    final s = AlphaSummary.compute(r.blocks, List.generate(12, (i) => i), binHz: r.binHz);
-    return '$open open + $closed closed blocks'
-        '${s.ratio == null ? '' : ' · alpha ×${s.ratio!.toStringAsFixed(2)}'}';
-  }
+/// One line about an alpha run: its blocks and result, for run lists.
+String alphaRunDetail(AlphaRun r) {
+  final open = r.blocks.where((b) => !b.eyesClosed).length;
+  final closed = r.blocks.length - open;
+  final s = AlphaSummary.compute(r.blocks, List.generate(12, (i) => i), binHz: r.binHz);
+  return '$open open + $closed closed blocks'
+      '${s.ratio == null ? '' : ' · alpha ×${s.ratio!.toStringAsFixed(2)}'}';
 }
 
 /// Alpha power through the current (or newest) run, eyes-closed blocks

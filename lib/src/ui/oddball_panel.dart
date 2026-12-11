@@ -391,7 +391,7 @@ class _OddballControlsState extends State<OddballControls> {
                     live: identical(r, session.current),
                     included: r.included,
                     onChanged: identical(r, session.current) ? null : (v) => session.setIncluded(r, v),
-                    detail: _runDetail(r),
+                    detail: oddballRunDetail(r),
                   ),
               ],
             ),
@@ -409,15 +409,16 @@ class _OddballControlsState extends State<OddballControls> {
   }
 
   static String _minutes(Duration d) => (d.inSeconds / 60).toStringAsFixed(0);
+}
 
-  static String _runDetail(OddballRun r) {
-    final s = r.settings;
-    return '${r.trialsPlayed} tones, rare ${s.rareIsHigh ? 'high' : 'low'} (${s.rareHz.round()} Hz, '
-        '${(s.rareProbability * 100).round()}%) · ${r.levelLabel} · ${(s.toneSeconds * 1000).round()} ms tones, '
-        'ISI ${NumberStepper.format(s.minInterval, 2)}–${NumberStepper.format(s.maxInterval, 2)} s · '
-        '${r.output ?? 'unknown output'}'
-        '${s.highPassHz == 0.5 ? '' : ' · ${s.highPassHz} Hz high-pass'}';
-  }
+/// One line about an oddball run's settings, for run lists.
+String oddballRunDetail(OddballRun r) {
+  final s = r.settings;
+  return '${r.trialsPlayed} tones, rare ${s.rareIsHigh ? 'high' : 'low'} (${s.rareHz.round()} Hz, '
+      '${(s.rareProbability * 100).round()}%) · ${r.levelLabel} · ${(s.toneSeconds * 1000).round()} ms tones, '
+      'ISI ${NumberStepper.format(s.minInterval, 2)}–${NumberStepper.format(s.maxInterval, 2)} s · '
+      '${r.output ?? 'unknown output'}'
+      '${s.highPassHz == 0.5 ? '' : ' · ${s.highPassHz} Hz high-pass'}';
 }
 
 Widget _label(String text) => Padding(
