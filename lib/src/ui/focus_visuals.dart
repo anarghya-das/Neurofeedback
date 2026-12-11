@@ -33,6 +33,7 @@ class FocusVisualView extends StatefulWidget {
     required this.target,
     this.paused = false,
     this.climbSeconds = 0,
+    this.captions = true,
   });
 
   final FocusVisual visual;
@@ -48,6 +49,10 @@ class FocusVisualView extends StatefulWidget {
 
   /// Seconds at or above the target so far, shown as the rocket's altitude.
   final double climbSeconds;
+
+  /// Show the altitude and the paused/waiting line over the picture. Off in
+  /// the participant's full-screen view, where only the picture is shown.
+  final bool captions;
 
   /// Altitude per second above the target.
   static const metresPerSecond = 10.0;
@@ -150,7 +155,7 @@ class _FocusVisualViewState extends State<FocusVisualView> with SingleTickerProv
           Positioned.fill(
             child: RepaintBoundary(child: CustomPaint(painter: painter)),
           ),
-          if (widget.visual == FocusVisual.rocket && widget.level != null)
+          if (widget.captions && widget.visual == FocusVisual.rocket && widget.level != null)
             Positioned(
               left: 12,
               top: 10,
@@ -159,7 +164,7 @@ class _FocusVisualViewState extends State<FocusVisualView> with SingleTickerProv
                 builder: (context, _, _) => Text('Altitude ${_altitude.round()} m', style: caption),
               ),
             ),
-          if (!_active)
+          if (widget.captions && !_active)
             Positioned(
               right: 12,
               top: 10,

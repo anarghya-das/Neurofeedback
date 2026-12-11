@@ -290,7 +290,10 @@ class _ModelSummary extends StatelessWidget {
 /// calibration instruction with a fixation dot.
 ///
 /// The animation is hidden during calibration, so focus and rest blocks look
-/// the same apart from the instruction.
+/// the same apart from the instruction. In the participant's full screen the
+/// score shows as the flame or rocket alone: the number and text pulled the
+/// eye away from the picture in the South Campus test. The number is still
+/// saved with the run.
 class FocusScoreView extends StatelessWidget {
   const FocusScoreView({
     super.key,
@@ -302,8 +305,8 @@ class FocusScoreView extends StatelessWidget {
   final FocusSession session;
   final FocusVisual visual;
 
-  /// Larger calibration instructions and no countdown, for the participant's
-  /// full-screen view.
+  /// Larger calibration instructions and no countdown, and after calibration
+  /// only the picture, for the participant's full-screen view.
   final bool fullScreen;
 
   @override
@@ -324,7 +327,9 @@ class FocusScoreView extends StatelessWidget {
           target: session.target / 100,
           paused: session.noisy,
           climbSeconds: session.secondsAboveTarget,
+          captions: !fullScreen,
         );
+        if (fullScreen) return picture;
         final readout = _ScoreReadout(session: session);
         return LayoutBuilder(
           builder: (context, c) => c.maxWidth >= 560
