@@ -7,6 +7,12 @@ on:
       - main
       - dev
       - windows-support
+  # Every pull request into dev or main gets the build and the full test suite
+  # as checks, on the PR's latest commit.
+  pull_request:
+    branches:
+      - dev
+      - main
 
 jobs:
   build-macos:
