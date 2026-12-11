@@ -7,9 +7,6 @@ on:
       - main
       - dev
       - windows-support
-      # TEMPORARY, to compile the Windows tone player; remove before the PR.
-      - feature/windows-oddball-tones
-      - test/windows-full
 
 jobs:
   build-windows:
