@@ -58,8 +58,8 @@ Using it
   level) to set levels in dB SPL. Keep the Mac volume where it was calibrated; the app warns if it moves.
   Calibrations are saved to Documents/MW75 Tests/sound calibration.json.
 - Your focus: calibrate once (about 4-6 minutes of alternating rest and silent counting), then the score is shown
-  as a number, a bar and a flame or rocket, and published to LSL as "MW75 Focus". The calibration is saved to
-  Documents/MW75 Tests/focus model.json. Calibrations from version 1.0 cannot be read: calibrate again.
+  as a number, a bar and a flame or rocket, and published to LSL as "MW75 Focus". Each participant's calibration
+  is saved to Documents/MW75 Tests/focus models/<participant>.json.
 EOF
 DMG="$DIST/MW75 Bench $VERSION.dmg"
 rm -f "$DMG"
